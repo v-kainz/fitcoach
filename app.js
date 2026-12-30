@@ -127,12 +127,12 @@ function vSet(){
   const voices=deVoices();
   return `<h1>Einstellungen</h1><div class="card">
   <label>Sprechtempo: ${s.rate.toFixed(2)}×</label><input type="range" min="0.7" max="1.6" step="0.05" value="${s.rate}" data-bind="rate">
-  <label>Stimme</label><select data-bind="voice"><option value="">Automatisch (Deutsch)</option>${voices.map(v=>`<option value="${esc(v.name)}" ${s.voice===v.name?'selected':''}>${esc(v.name)}</option>`).join('')}</select>
+  <label>Stimme</label>${voices.length?'':'<div class="banner" style="margin:0 0 8px">Keine deutsche Stimme gefunden. Die Ansagen werden dann mit einer falschen Sprache gelesen. Installiere auf dem Handy eine deutsche Stimme: Android-Einstellungen › System › Sprachen › Sprachausgabe › Text-to-Speech von Google › Einstellungen › Sprache › Deutsch (Deutschland) › Sprachdaten installieren. Danach die App neu starten.</div>'}<select data-bind="voice"><option value="">Automatisch (Deutsch)</option>${voices.map(v=>`<option value="${esc(v.name)}" ${s.voice===v.name?'selected':''}>${esc(v.name)}</option>`).join('')}</select>
   <label>Countdown vor Zeitübungen (s)</label><input type="number" min="0" max="10" value="${s.countdown}" data-bind="countdown">
   <label>Pieptöne in den letzten … Sekunden</label><input type="number" min="0" max="10" value="${s.beep}" data-bind="beep">
   <label class="row"><input type="checkbox" ${s.sound?'checked':''} data-bind="sound"> Töne und Stimme an</label>
   <button style="margin-top:12px" data-act="testvoice">Stimme testen</button>
-  <div class="mut small" style="margin-top:8px">Tipp: Bessere Stimmen gibt es in Android unter Einstellungen › Sprachausgabe (Google) › Stimme herunterladen. Hier erscheinen sie dann automatisch.</div></div>
+  <div class="mut small" style="margin-top:8px">Aktive Stimme: ${(()=>{const v=curVoice();return v?esc(v.name+' ('+v.lang+')'):'keine deutsche gefunden'})()}</div><div class="mut small" style="margin-top:8px">Tipp: Bessere Stimmen gibt es in Android unter Einstellungen › Sprachausgabe (Google) › Stimme herunterladen. Hier erscheinen sie dann automatisch.</div></div>
   <h2>Daten</h2><div class="card"><div class="row sp"><span>Papierkorb</span><button data-act="nav" data-v="trash">${db.trash.length} Einträge ›</button></div>
   <div class="row sp" style="margin-top:10px"><span>Standard-Übungen ergänzen</span><button data-act="reseed">Ergänzen</button></div></div>
   <h2>Backup</h2><div class="card"><div class="mut small">Letztes Backup: ${fmtDate(db.lastBackup)}. Die Daten liegen nur in diesem Browser – sichere sie regelmäßig.</div>
@@ -253,21 +253,23 @@ function beep(f=880,dur=0.15,vol=0.35){
   g.gain.setValueAtTime(vol,actx.currentTime);g.gain.exponentialRampToValueAtTime(0.001,actx.currentTime+dur);
   o.connect(g);g.connect(actx.destination);o.start();o.stop(actx.currentTime+dur+0.02);
 }
+const isDe=v=>/^de([-_]|$)/i.test(v.lang||'')||/german|deutsch/i.test(v.name||'');
+function allVoices(){return window.speechSynthesis?speechSynthesis.getVoices():[]}
 function deVoices(){
-  const vs=window.speechSynthesis?speechSynthesis.getVoices().filter(v=>v.lang.toLowerCase().replace('_','-').startsWith('de')):[];
   const score=v=>(/natural|neural|online|enhanced|premium/i.test(v.name)?4:0)+(/google/i.test(v.name)?2:0)+(!v.localService?1:0)-(/compact/i.test(v.name)?3:0);
-  return vs.sort((a,b)=>score(b)-score(a));
+  return allVoices().filter(isDe).sort((a,b)=>score(b)-score(a));
 }
+function curVoice(){const vs=deVoices();return vs.find(x=>x.name===db.settings.voice)||vs[0]||null}
 const _U=['null','eins','zwei','drei','vier','fünf','sechs','sieben','acht','neun','zehn','elf','zwölf','dreizehn','vierzehn','fünfzehn','sechzehn','siebzehn','achtzehn','neunzehn'];
 const _T=['','','zwanzig','dreißig','vierzig','fünfzig','sechzig','siebzig','achtzig','neunzig'];
 function numW(n){n=+n;if(n<20)return _U[n];if(n<100){const u=n%10,t=Math.floor(n/10);return(u?(u===1?'ein':_U[u])+'und':'')+_T[t]}
   if(n<1000){const h=Math.floor(n/100),r=n%100;return(h===1?'ein':_U[h])+'hundert'+(r?numW(r):'')}return String(n)}
-const spoken=t=>String(t).replace(/(\d+)/g,(m)=>numW(m)).replace(/\.\s+/g,', ').replace(/,\s*,/g,',');
+// Zahlen als Wörter (damit "2." nicht als "zweiter" gelesen wird); Punkte zwischen Sätzen lassen die Stimme nach unten gehen
+const spoken=t=>String(t).replace(/\d+/g,m=>numW(m)).replace(/\s+/g,' ').replace(/([a-zäöüß])\.\s+([a-zäöüß])/g,(m,a,b)=>a+'. '+b.toUpperCase());
 function speakNow(text){text=spoken(text);
   if(!db.settings.sound||!window.speechSynthesis)return null;
   const u=new SpeechSynthesisUtterance(text);u.lang='de-DE';u.rate=db.settings.rate;
-  const vs=deVoices();
-  const v=vs.find(x=>x.name===db.settings.voice)||vs[0];if(v)u.voice=v;
+  const v=curVoice();if(v){u.voice=v;u.lang=v.lang}
   speechSynthesis.speak(u);return u;
 }
 function speak(text,quick){ // wartet bis zu Ende gesprochen (mit Abbruch durch Aktionen)
